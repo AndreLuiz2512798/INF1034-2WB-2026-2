@@ -1,3 +1,4 @@
+
 import pygame, sys
 from pygame.locals import QUIT, KEYDOWN
 
@@ -12,6 +13,7 @@ screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
 
 font = pygame.font.SysFont("Arial", 32)
 game_over_font = pygame.font.SysFont("Arial", 70)
+victory_font = pygame.font.SysFont("Arial", 70)
 
 hero_idle = pygame.image.load("Mario Hollow like/assets/hero/hero_idle.png").convert_alpha()
 hero_jump = pygame.image.load("Mario Hollow like/assets/hero/hero_jump.png").convert_alpha()
@@ -21,23 +23,25 @@ hero_attack = pygame.image.load("Mario Hollow like/assets/hero/hero_attack.png")
 enemy_idle = pygame.image.load("Mario Hollow like/assets/enemy/enemy_idle.png").convert_alpha()
 enemy_run = pygame.image.load("Mario Hollow like/assets/enemy/enemy_run.png").convert_alpha()
 
-mapa = [
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
-    "DDDDDDDEEDDDDDDDDDDDDEEDDDDDDDDDDDDDDDDD",
-    "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-    "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
-]
+with open("Mario Hollow like/mapa.txt", "r", encoding="utf-8") as arquivo:
+    mapa = [linha.strip() for linha in arquivo.readlines() if linha.strip()]
 
 map_width = len(mapa[0]) * TILE_SIZE
 map_height = len(mapa) * TILE_SIZE
+
+moedas = []
+
+for linha in range(len(mapa)):
+    for coluna in range(len(mapa[linha])):
+        if mapa[linha][coluna] == "C":
+            moedas.append(
+                pygame.Rect(
+                    coluna * TILE_SIZE + 20,
+                    linha * TILE_SIZE + 20,
+                    24,
+                    24
+                )
+            )
 
 idel_animation = True
 jump_animation = False
@@ -81,11 +85,27 @@ enemy_curr_frame_run = 0
 enemy_anim_time_run = 0
 
 vidas = 3
+pontuacao = 0
+
 invulnerability_timer = 0
 enemy_attack_cooldown = 0
+
 game_over = False
+vitoria = False
 
 camera_x = 0
+
+bandeira_rect = None
+
+for linha in range(len(mapa)):
+    for coluna in range(len(mapa[linha])):
+        if mapa[linha][coluna] == "F":
+            bandeira_rect = pygame.Rect(
+                coluna * TILE_SIZE,
+                linha * TILE_SIZE,
+                TILE_SIZE,
+                TILE_SIZE
+            )
 
 
 def obter_blocos(rect):
@@ -154,6 +174,36 @@ def desenhar_mapa():
                     ]
                 )
 
+            elif bloco == "F":
+                pygame.draw.rect(screen, "#79502D", (x, y, TILE_SIZE, TILE_SIZE))
+                pygame.draw.line(
+                    screen,
+                    "#444444",
+                    (x + 12, y + TILE_SIZE),
+                    (x + 12, y + 5),
+                    5
+                )
+
+                pygame.draw.polygon(
+                    screen,
+                    "#FF3333",
+                    [
+                        (x + 14, y + 5),
+                        (x + 52, y + 18),
+                        (x + 14, y + 32)
+                    ]
+                )
+
+
+def desenhar_moedas():
+    for moeda in moedas:
+        x = moeda.x - camera_x
+        y = moeda.y
+
+        pygame.draw.circle(screen, "#D99B00", (x + 12, y + 12), 12)
+        pygame.draw.circle(screen, "#FFD700", (x + 12, y + 12), 9)
+        pygame.draw.ellipse(screen, "#FFF2A6", (x + 8, y + 5, 5, 12))
+
 
 def verificar_espinhos(rect):
     inicio_coluna = max(0, rect.left // TILE_SIZE)
@@ -167,7 +217,7 @@ def verificar_espinhos(rect):
             if mapa[linha][coluna] == "E":
                 espinho = pygame.Rect(
                     coluna * TILE_SIZE,
-                    linha * TILE_SIZE + 16,
+                    linha * TILE_SIZE,
                     TILE_SIZE,
                     TILE_SIZE
                 )
@@ -194,12 +244,12 @@ def receber_dano():
 
 def reiniciar_jogo():
     global pos_x, pos_y, velocidade_y, on_ground, tempo_no_chao
-    global vidas, invulnerability_timer, enemy_attack_cooldown
+    global vidas, pontuacao, moedas, invulnerability_timer, enemy_attack_cooldown
     global enemy_x, enemy_y, enemy_direction, enemy_state, enemy_state_time
     global curr_frame_idle, curr_frame_run, curr_frame_jump, curr_frame_attack
     global anim_time_idle, anim_time_run, anim_time_jump, anim_time_attack
     global jump_animation, run_animation, idel_animation, attack_animation
-    global game_over, camera_x
+    global game_over, vitoria, camera_x
 
     pos_x = 200
     pos_y = 512
@@ -208,6 +258,21 @@ def reiniciar_jogo():
     tempo_no_chao = 0
 
     vidas = 3
+    pontuacao = 0
+    moedas = []
+
+    for linha in range(len(mapa)):
+        for coluna in range(len(mapa[linha])):
+            if mapa[linha][coluna] == "C":
+                moedas.append(
+                    pygame.Rect(
+                        coluna * TILE_SIZE + 20,
+                        linha * TILE_SIZE + 20,
+                        24,
+                        24
+                    )
+                )
+
     invulnerability_timer = 0
     enemy_attack_cooldown = 0
 
@@ -234,6 +299,7 @@ def reiniciar_jogo():
 
     camera_x = 0
     game_over = False
+    vitoria = False
 
 
 while True:
@@ -243,7 +309,7 @@ while True:
             sys.exit()
 
         if event.type == KEYDOWN:
-            if game_over:
+            if game_over or vitoria:
                 if event.key == pygame.K_r:
                     reiniciar_jogo()
 
@@ -265,7 +331,7 @@ while True:
 
     screen.fill("#97D1FA")
 
-    if not game_over:
+    if not game_over and not vitoria:
 
         if invulnerability_timer > 0:
             invulnerability_timer -= dt
@@ -361,6 +427,16 @@ while True:
                 tempo_no_chao = 0
                 jump_animation = False
 
+        rect = pygame.Rect(pos_x, pos_y, 64, 64)
+
+        for moeda in moedas[:]:
+            if rect.colliderect(moeda):
+                moedas.remove(moeda)
+                pontuacao += 10
+
+        if bandeira_rect and rect.colliderect(bandeira_rect):
+            vitoria = True
+
         if jump_animation:
             anim_time_jump += dt
 
@@ -435,6 +511,7 @@ while True:
         )
 
         desenhar_mapa()
+        desenhar_moedas()
 
         if invulnerability_timer <= 0 or (invulnerability_timer // 100) % 2 == 0:
             screen.blit(frame, (pos_x - camera_x, pos_y))
@@ -517,9 +594,12 @@ while True:
         screen.blit(enemy_frame, (enemy_x - camera_x, enemy_y))
 
         texto_vidas = font.render(f"Vidas: {vidas}", True, "#FFFFFF")
-        screen.blit(texto_vidas, (20, 20))
+        texto_pontuacao = font.render(f"Moedas: {pontuacao}", True, "#FFFFFF")
 
-    else:
+        screen.blit(texto_vidas, (20, 20))
+        screen.blit(texto_pontuacao, (20, 60))
+
+    elif game_over:
         texto_game_over = game_over_font.render("GAME OVER", True, "#FF0000")
         texto_reiniciar = font.render("Pressione R para reiniciar", True, "#FFFFFF")
 
@@ -536,6 +616,39 @@ while True:
             (
                 SCREEN_WIDTH // 2 - texto_reiniciar.get_width() // 2,
                 SCREEN_HEIGHT // 2 + 30
+            )
+        )
+
+    elif vitoria:
+        texto_vitoria = victory_font.render("VOCE VENCEU!", True, "#FFD700")
+        texto_pontuacao_final = font.render(
+            f"Pontuacao final: {pontuacao}",
+            True,
+            "#FFFFFF"
+        )
+        texto_reiniciar = font.render("Pressione R para jogar novamente", True, "#FFFFFF")
+
+        screen.blit(
+            texto_vitoria,
+            (
+                SCREEN_WIDTH // 2 - texto_vitoria.get_width() // 2,
+                SCREEN_HEIGHT // 2 - 100
+            )
+        )
+
+        screen.blit(
+            texto_pontuacao_final,
+            (
+                SCREEN_WIDTH // 2 - texto_pontuacao_final.get_width() // 2,
+                SCREEN_HEIGHT // 2
+            )
+        )
+
+        screen.blit(
+            texto_reiniciar,
+            (
+                SCREEN_WIDTH // 2 - texto_reiniciar.get_width() // 2,
+                SCREEN_HEIGHT // 2 + 60
             )
         )
 
