@@ -23,7 +23,7 @@ hero_attack = pygame.image.load("Mario Hollow like/assets/hero/hero_attack.png")
 enemy_idle = pygame.image.load("Mario Hollow like/assets/enemy/enemy_idle.png").convert_alpha()
 enemy_run = pygame.image.load("Mario Hollow like/assets/enemy/enemy_run.png").convert_alpha()
 
-with open("Mario Hollow like/mapa.txt", "r", encoding="utf-8") as arquivo:
+with open("Mario Hollow like/mapa.txt", "r") as arquivo:
     mapa = [linha.strip() for linha in arquivo.readlines() if linha.strip()]
 
 map_width = len(mapa[0]) * TILE_SIZE
@@ -175,7 +175,7 @@ def desenhar_mapa():
                 )
 
             elif bloco == "F":
-                pygame.draw.rect(screen, "#79502D", (x, y, TILE_SIZE, TILE_SIZE))
+                pygame.draw.rect(screen, "#97D1FA", (x, y, TILE_SIZE, TILE_SIZE))
                 pygame.draw.line(
                     screen,
                     "#444444",
