@@ -1,4 +1,3 @@
-
 import pygame, sys
 from pygame.locals import QUIT, KEYDOWN
 
@@ -29,12 +28,12 @@ with open("Mario Hollow like/mapa.txt", "r") as arquivo:
 map_width = len(mapa[0]) * TILE_SIZE
 map_height = len(mapa) * TILE_SIZE
 
-moedas = []
+moedas_iniciais = []
 
 for linha in range(len(mapa)):
     for coluna in range(len(mapa[linha])):
         if mapa[linha][coluna] == "C":
-            moedas.append(
+            moedas_iniciais.append(
                 pygame.Rect(
                     coluna * TILE_SIZE + 20,
                     linha * TILE_SIZE + 20,
@@ -43,10 +42,13 @@ for linha in range(len(mapa)):
                 )
             )
 
+moedas = moedas_iniciais.copy()
+
 idel_animation = True
 jump_animation = False
 run_animation = False
 attack_animation = False
+attack_hit = False
 
 curr_frame_idle = 0
 anim_time_idle = 0
@@ -73,6 +75,7 @@ tempo_no_chao = 0
 
 enemy_x = 850
 enemy_y = 512
+enemy_alive = True
 
 enemy_direction = 1
 enemy_state = "idle"
@@ -112,10 +115,10 @@ def obter_blocos(rect):
     blocos = []
 
     inicio_coluna = max(0, rect.left // TILE_SIZE)
-    fim_coluna = min(len(mapa[0]) - 1, rect.right // TILE_SIZE)
+    fim_coluna = min(len(mapa[0]) - 1, (rect.right - 1) // TILE_SIZE)
 
     inicio_linha = max(0, rect.top // TILE_SIZE)
-    fim_linha = min(len(mapa) - 1, rect.bottom // TILE_SIZE)
+    fim_linha = min(len(mapa) - 1, (rect.bottom - 1) // TILE_SIZE)
 
     for linha in range(inicio_linha, fim_linha + 1):
         for coluna in range(inicio_coluna, fim_coluna + 1):
@@ -207,10 +210,10 @@ def desenhar_moedas():
 
 def verificar_espinhos(rect):
     inicio_coluna = max(0, rect.left // TILE_SIZE)
-    fim_coluna = min(len(mapa[0]) - 1, rect.right // TILE_SIZE)
+    fim_coluna = min(len(mapa[0]) - 1, (rect.right - 1) // TILE_SIZE)
 
     inicio_linha = max(0, rect.top // TILE_SIZE)
-    fim_linha = min(len(mapa) - 1, rect.bottom // TILE_SIZE)
+    fim_linha = min(len(mapa) - 1, (rect.bottom - 1) // TILE_SIZE)
 
     for linha in range(inicio_linha, fim_linha + 1):
         for coluna in range(inicio_coluna, fim_coluna + 1):
@@ -246,9 +249,11 @@ def reiniciar_jogo():
     global pos_x, pos_y, velocidade_y, on_ground, tempo_no_chao
     global vidas, pontuacao, moedas, invulnerability_timer, enemy_attack_cooldown
     global enemy_x, enemy_y, enemy_direction, enemy_state, enemy_state_time
+    global enemy_alive
     global curr_frame_idle, curr_frame_run, curr_frame_jump, curr_frame_attack
     global anim_time_idle, anim_time_run, anim_time_jump, anim_time_attack
     global jump_animation, run_animation, idel_animation, attack_animation
+    global attack_hit
     global game_over, vitoria, camera_x
 
     pos_x = 200
@@ -259,25 +264,14 @@ def reiniciar_jogo():
 
     vidas = 3
     pontuacao = 0
-    moedas = []
-
-    for linha in range(len(mapa)):
-        for coluna in range(len(mapa[linha])):
-            if mapa[linha][coluna] == "C":
-                moedas.append(
-                    pygame.Rect(
-                        coluna * TILE_SIZE + 20,
-                        linha * TILE_SIZE + 20,
-                        24,
-                        24
-                    )
-                )
+    moedas = moedas_iniciais.copy()
 
     invulnerability_timer = 0
     enemy_attack_cooldown = 0
 
     enemy_x = 850
     enemy_y = 512
+    enemy_alive = True
     enemy_direction = 1
     enemy_state = "idle"
     enemy_state_time = 0
@@ -296,6 +290,7 @@ def reiniciar_jogo():
     run_animation = False
     idel_animation = True
     attack_animation = False
+    attack_hit = False
 
     camera_x = 0
     game_over = False
@@ -326,6 +321,7 @@ while True:
                     attack_animation = True
                     curr_frame_attack = 0
                     anim_time_attack = 0
+                    attack_hit = False
 
     dt = clock.tick(60)
 
@@ -334,10 +330,10 @@ while True:
     if not game_over and not vitoria:
 
         if invulnerability_timer > 0:
-            invulnerability_timer -= dt
+            invulnerability_timer = max(0, invulnerability_timer - dt)
 
         if enemy_attack_cooldown > 0:
-            enemy_attack_cooldown -= dt
+            enemy_attack_cooldown = max(0, enemy_attack_cooldown - dt)
 
         keys = pygame.key.get_pressed()
 
@@ -399,9 +395,7 @@ while True:
         if on_ground:
             tempo_no_chao = 120
         else:
-            tempo_no_chao -= dt
-
-        tempo_no_chao = max(0, tempo_no_chao)
+            tempo_no_chao = max(0, tempo_no_chao - dt)
 
         rect = pygame.Rect(pos_x, pos_y, 64, 64)
 
@@ -457,6 +451,7 @@ while True:
                 if curr_frame_attack > 7:
                     curr_frame_attack = 0
                     attack_animation = False
+                    attack_hit = False
 
         if attack_animation:
             frame = hero_attack.subsurface((
@@ -516,82 +511,94 @@ while True:
         if invulnerability_timer <= 0 or (invulnerability_timer // 100) % 2 == 0:
             screen.blit(frame, (pos_x - camera_x, pos_y))
 
-        enemy_state_time += dt
+        if enemy_alive:
+            enemy_state_time += dt
 
-        if enemy_state == "idle":
-            if enemy_state_time >= 2000:
-                enemy_state = "run"
-                enemy_state_time = 0
-                enemy_curr_frame_run = 0
-                enemy_anim_time_run = 0
+            if enemy_state == "idle":
+                if enemy_state_time >= 2000:
+                    enemy_state = "run"
+                    enemy_state_time = 0
+                    enemy_curr_frame_run = 0
+                    enemy_anim_time_run = 0
 
-        elif enemy_state == "run":
-            enemy_x += 0.06 * dt * enemy_direction
+            elif enemy_state == "run":
+                enemy_x += 0.06 * dt * enemy_direction
 
-            if enemy_x <= 100:
-                enemy_x = 100
-                enemy_direction = 1
-                enemy_state = "idle"
-                enemy_state_time = 0
+                if enemy_x <= 100:
+                    enemy_x = 100
+                    enemy_direction = 1
+                    enemy_state = "idle"
+                    enemy_state_time = 0
 
-            elif enemy_x >= map_width - 100:
-                enemy_x = map_width - 100
-                enemy_direction = -1
-                enemy_state = "idle"
-                enemy_state_time = 0
+                elif enemy_x >= map_width - 100:
+                    enemy_x = map_width - 100
+                    enemy_direction = -1
+                    enemy_state = "idle"
+                    enemy_state_time = 0
 
-            elif enemy_state_time >= 2500:
-                enemy_direction *= -1
-                enemy_state = "idle"
-                enemy_state_time = 0
+                elif enemy_state_time >= 2500:
+                    enemy_direction *= -1
+                    enemy_state = "idle"
+                    enemy_state_time = 0
 
-        player_rect = pygame.Rect(pos_x + 8, pos_y + 5, 48, 54)
-        enemy_rect = pygame.Rect(enemy_x + 8, enemy_y + 5, 48, 54)
+            player_rect = pygame.Rect(pos_x + 8, pos_y + 5, 48, 54)
+            enemy_rect = pygame.Rect(enemy_x + 8, enemy_y + 5, 48, 54)
 
-        if player_rect.colliderect(enemy_rect):
-            if enemy_attack_cooldown <= 0:
-                if receber_dano():
-                    game_over = True
+            if attack_animation and not attack_hit:
+                if olhando_direita:
+                    attack_rect = pygame.Rect(pos_x + 40, pos_y + 8, 64, 48)
+                else:
+                    attack_rect = pygame.Rect(pos_x - 40, pos_y + 8, 64, 48)
 
-                enemy_attack_cooldown = 1200
+                if attack_rect.colliderect(enemy_rect):
+                    enemy_alive = False
+                    attack_hit = True
 
-            if pos_x < enemy_x:
-                pos_x = enemy_x - 48
-            else:
-                pos_x = enemy_x + 48
+            if enemy_alive and player_rect.colliderect(enemy_rect):
+                if enemy_attack_cooldown <= 0:
+                    if receber_dano():
+                        game_over = True
 
-        if enemy_state == "idle":
-            enemy_anim_time_idle += dt
+                    enemy_attack_cooldown = 1200
 
-            if enemy_anim_time_idle >= 100:
-                enemy_curr_frame_idle = (enemy_curr_frame_idle + 1) % 8
-                enemy_anim_time_idle = 0
+                if pos_x < enemy_x:
+                    pos_x = enemy_x - 48
+                else:
+                    pos_x = enemy_x + 48
 
-            enemy_frame = enemy_idle.subsurface((
-                64 * (enemy_curr_frame_idle % 4),
-                64 * (enemy_curr_frame_idle // 4),
-                64,
-                64
-            ))
+            if enemy_alive:
+                if enemy_state == "idle":
+                    enemy_anim_time_idle += dt
 
-        elif enemy_state == "run":
-            enemy_anim_time_run += dt
+                    if enemy_anim_time_idle >= 100:
+                        enemy_curr_frame_idle = (enemy_curr_frame_idle + 1) % 8
+                        enemy_anim_time_idle = 0
 
-            if enemy_anim_time_run >= 100:
-                enemy_curr_frame_run = (enemy_curr_frame_run + 1) % 8
-                enemy_anim_time_run = 0
+                    enemy_frame = enemy_idle.subsurface((
+                        64 * (enemy_curr_frame_idle % 4),
+                        64 * (enemy_curr_frame_idle // 4),
+                        64,
+                        64
+                    ))
 
-            enemy_frame = enemy_run.subsurface((
-                64 * (enemy_curr_frame_run % 4),
-                64 * (enemy_curr_frame_run // 4),
-                64,
-                64
-            ))
+                elif enemy_state == "run":
+                    enemy_anim_time_run += dt
 
-        if enemy_direction == -1:
-            enemy_frame = pygame.transform.flip(enemy_frame, True, False)
+                    if enemy_anim_time_run >= 100:
+                        enemy_curr_frame_run = (enemy_curr_frame_run + 1) % 8
+                        enemy_anim_time_run = 0
 
-        screen.blit(enemy_frame, (enemy_x - camera_x, enemy_y))
+                    enemy_frame = enemy_run.subsurface((
+                        64 * (enemy_curr_frame_run % 4),
+                        64 * (enemy_curr_frame_run // 4),
+                        64,
+                        64
+                    ))
+
+                if enemy_direction == -1:
+                    enemy_frame = pygame.transform.flip(enemy_frame, True, False)
+
+                screen.blit(enemy_frame, (enemy_x - camera_x, enemy_y))
 
         texto_vidas = font.render(f"Vidas: {vidas}", True, "#FFFFFF")
         texto_pontuacao = font.render(f"Moedas: {pontuacao}", True, "#FFFFFF")
